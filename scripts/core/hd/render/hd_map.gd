@@ -544,7 +544,7 @@ func _grow(feed: HdFeed) -> void:
 		if not seen.has(name): _plants[name].visible = false      # it will come back
 
 
-## One bush after the other on a thread. Until then its flat picture is shown. The first ones are waited for, see step().
+## Bushes are made on a thread, all that are missing at once. Until then the flat picture is shown. The first ones are waited for, see step().
 ## Each by itself: the game's list only has what is in the picture, so a whole group was another one with every tree that came into view.
 var _growing := {}     # name -> its box
 var _green := {}       # name -> it is a tree, no fence and no flower
@@ -556,19 +556,22 @@ func _grow_one() -> void:
 	if _growing.is_empty():
 		_grown_once = true
 		return
-	var name: String = _growing.keys()[0]
-	var box: AABB = _growing[name]
+	var boxes := _growing.duplicate()
 	var number := _number
 	_grower = WorkerThreadPool.add_task(func() -> void:
-		var node := _bush(box)
-		_grown.call_deferred(name, node, number), true)      # true: before the shaders the engine makes. Its slow queue can be full of them for 15 s, and the picture waits for this.
+		var nodes := {}
+		for name in boxes: nodes[name] = _bush(boxes[name])
+		_grown.call_deferred(nodes, number), true)      # true: before the shaders the engine makes. Its slow queue can be full of them for 15 s, and the picture waits for this.
 
 
-func _grown(name: String, node: Node3D, number: int) -> void:
+func _grown(nodes: Dictionary, number: int) -> void:
 	WorkerThreadPool.wait_for_task_completion(_grower)
 	_grower = -1
-	if number != _number or not _growing.has(name): node.free()
-	else:
+	for name in nodes:
+		var node: Node3D = nodes[name]
+		if number != _number or not _growing.has(name):
+			node.free()
+			continue
 		_growing.erase(name)
 		_plants[name] = node
 		node.visible = wiiu == null or not wiiu.visible
